@@ -65,3 +65,13 @@ jobs:
           name: metronoob-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Upload JVM test reports
+        if: ${{ !cancelled() && hashFiles('app/build/test-results/testDebugUnitTest/TEST-*.xml') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metronoob-unit-tests
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: error
