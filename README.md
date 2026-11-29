@@ -9,8 +9,8 @@ Phase 1 provides a launchable foundation with a placeholder screen. Audio playba
 Use JDK 21, Android SDK Platform 37.1, and Android SDK Build-Tools 37.0.0. Open the repository root in a version of Android Studio that supports Android Gradle Plugin 9.3, or install the packages with the Android SDK command-line tools. Set `JAVA_HOME` to your JDK and `ANDROID_HOME` to your Android SDK directory, or let Android Studio configure the SDK in `local.properties`.
 
 ```sh
-sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
 sdkmanager --licenses
+sdkmanager "platforms;android-37.1" "build-tools;37.0.0" "platform-tools"
 ./gradlew assembleDebug
 ```
 
@@ -38,6 +38,6 @@ The single `app` module contains the Kotlin entry activity and Compose Material 
 ./gradlew assembleDebug
 ```
 
-GitHub Actions runs these checks on pull requests, pushes to `main`, and manual dispatches. Successful runs upload the debug APK as `metronoob-debug`.
+GitHub Actions installs a checksum-verified Android command-line tools archive into a job-local SDK directory, accepts the SDK licenses, and verifies the required packages before building. It runs these checks on pull requests, pushes to `main`, and manual dispatches. Successful runs upload the debug APK as `metronoob-debug`.
 
 Follow the [engineering rules](AGENTS.md) and the scope of the current phase.
