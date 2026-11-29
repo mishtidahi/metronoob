@@ -176,4 +176,66 @@ class MetronomeEngineTest {
         engine.start()
         assertEquals("Unavailable device", awaitState(Playback.Error).error)
     }
+    @Test fun heldTempoEditUsesReducedPcmAndARegularEditRestoresNormalPcm() {
+        val audio = FakeOutput()
+        setup { audio }
+        engine.start()
+        val normalClick = audio.nextWrite()
+        repeat(3) {
+            audio.replies.add(240)
+            audio.nextWrite()
+        }
+
+        val adjustment = engine.beginContinuousAdjustment()
+        assertTrue(adjustment.setTempo(61))
+        audio.replies.add(240)
+        assertArrayEquals(ShortArray(240) { (normalClick[it] / 3).toShort() }, audio.nextWrite())
+        repeat(3) {
+            audio.replies.add(240)
+            audio.nextWrite()
+        }
+
+        assertTrue(engine.setTempo(120))
+        assertFalse(adjustment.setTempo(62))
+        audio.replies.add(240)
+        assertArrayEquals(normalClick, audio.nextWrite())
+        assertEquals(1, audio.plays.get())
+    }
+
+    @Test fun cancellingOrReplacingAHoldInvalidatesOnlyTheRelevantSession() {
+        setup { error("Output should remain closed") }
+        val first = engine.beginContinuousAdjustment()
+        assertTrue(first.setTempo(299))
+        val second = engine.beginContinuousAdjustment()
+        first.close()
+        assertFalse(first.setTempo(298))
+        assertTrue(second.setTempo(300))
+        engine.cancelContinuousAdjustment()
+        assertFalse(second.setTempo(299))
+        assertEquals(300, engine.state.bpm)
+
+        val third = engine.beginContinuousAdjustment()
+        third.close()
+        assertFalse(third.setTempo(299))
+    }
+
+    @Test fun stopOrOutputErrorInvalidatesTheHoldAndRestartUsesNormalPcm() {
+        for (fail in listOf(false, true)) {
+            val outputs = LinkedBlockingQueue<FakeOutput>()
+            setup { FakeOutput().also { outputs.add(it) } }
+            engine.start()
+            val first = outputs.poll(5, TimeUnit.SECONDS) ?: error("Missing output")
+            val normalClick = first.nextWrite()
+            val adjustment = engine.beginContinuousAdjustment()
+            if (fail) first.replies.add(-6) else engine.stop()
+            awaitState(if (fail) Playback.Error else Playback.Stopped)
+            assertFalse(adjustment.setTempo(61))
+            engine.start()
+            val restarted = outputs.poll(5, TimeUnit.SECONDS) ?: error("Missing restart")
+            assertArrayEquals(normalClick, restarted.nextWrite())
+            engine.stop()
+            awaitState(Playback.Stopped)
+        }
+    }
+
 }

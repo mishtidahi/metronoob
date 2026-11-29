@@ -16,6 +16,8 @@ internal class PcmRenderer(sampleRate: Int, bpm: Int) {
     }
     private var position = 0L
     private var clickStart = 0L
+    private var reducedClick = false
+    var reduceNewClicks = false
 
     fun setTempo(bpm: Int) {
         if (bpm == schedule.bpm) return
@@ -31,7 +33,16 @@ internal class PcmRenderer(sampleRate: Int, bpm: Int) {
         val offset = position - clickStart
         if (offset < click.size) {
             val start = offset.toInt()
-            click.copyInto(buffer, 0, start, minOf(click.size, start + count))
+            val end = minOf(click.size, start + count)
+            // Latch the gain at the onset so a change during a click preserves its envelope.
+            if (start == 0) reducedClick = reduceNewClicks
+            if (reducedClick) {
+                for (index in start until end) {
+                    buffer[index - start] = (click[index] / 3).toShort()
+                }
+            } else {
+                click.copyInto(buffer, 0, start, end)
+            }
         }
         return count
     }
