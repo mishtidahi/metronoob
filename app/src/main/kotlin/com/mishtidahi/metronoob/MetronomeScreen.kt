@@ -8,13 +8,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.sizeIn
@@ -30,12 +33,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -58,13 +63,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.mishtidahi.metronoob.audio.ContinuousTempoAdjustment
 import com.mishtidahi.metronoob.audio.EngineState
 import com.mishtidahi.metronoob.audio.Playback
-import com.mishtidahi.metronoob.audio.tempoRange
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MetronomeScreen(state: EngineState, visible: Boolean, controls: MetronomeControls) {
+internal fun MetronomeScreen(
+    state: EngineState,
+    visible: Boolean,
+    controls: MetronomeControls,
+    beginAdjustment: () -> ContinuousTempoAdjustment,
+) {
     var edit by remember { mutableStateOf<TempoEdit?>(null) }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -105,6 +116,14 @@ internal fun MetronomeScreen(state: EngineState, visible: Boolean, controls: Met
                 }
                 Text(applied, style = MaterialTheme.typography.titleLarge)
                 val requester = remember { FocusRequester() }
+                val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+                LaunchedEffect(currentEdit) {
+                    snapshotFlow { imeVisible }.collect { visible ->
+                        if (currentEdit.updateImeVisibility(visible) && edit === currentEdit) {
+                            closeEditor()
+                        }
+                    }
+                }
                 LaunchedEffect(requester) {
                     requester.requestFocus()
                     keyboard?.show()
@@ -132,12 +151,14 @@ internal fun MetronomeScreen(state: EngineState, visible: Boolean, controls: Met
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TempoAdjustment("−", stringResource(R.string.decrease_tempo), state.bpm > tempoRange.first, visible) {
-                    controls.adjustTempo(TempoDirection.Down)
-                }
-                TempoAdjustment("+", stringResource(R.string.increase_tempo), state.bpm < tempoRange.last, visible) {
-                    controls.adjustTempo(TempoDirection.Up)
-                }
+                TempoAdjustment(
+                    "−", stringResource(R.string.decrease_tempo), TempoDirection.Down,
+                    state.bpm, visible, controls, beginAdjustment,
+                )
+                TempoAdjustment(
+                    "+", stringResource(R.string.increase_tempo), TempoDirection.Up,
+                    state.bpm, visible, controls, beginAdjustment,
+                )
             }
 
             Text(stringResource(R.string.presets), style = MaterialTheme.typography.titleMedium)
@@ -184,20 +205,30 @@ internal fun MetronomeScreen(state: EngineState, visible: Boolean, controls: Met
 private fun TempoAdjustment(
     symbol: String,
     label: String,
-    enabled: Boolean,
+    direction: TempoDirection,
+    bpm: Int,
     visible: Boolean,
-    onAdjust: () -> Unit,
+    controls: MetronomeControls,
+    beginAdjustment: () -> ContinuousTempoAdjustment,
 ) {
+    val enabled = direction.canAdjust(bpm)
     val interactions = remember { MutableInteractionSource() }
     var press by remember { mutableStateOf<PressInteraction.Press?>(null) }
-    var repeating by remember { mutableStateOf(false) }
+    var adjustment by remember { mutableStateOf<ContinuousTempoAdjustment?>(null) }
     val window = LocalWindowInfo.current
     val canAdjust = enabled && visible && window.isWindowFocused
-    val currentAdjust by rememberUpdatedState(onAdjust)
+    fun endAdjustment() {
+        adjustment?.close()
+        adjustment = null
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { endAdjustment() }
+    }
 
     LaunchedEffect(interactions, canAdjust) {
         press = null
-        repeating = false
+        endAdjustment()
         if (!canAdjust) return@LaunchedEffect
         interactions.interactions.collect { event ->
             when (event) {
@@ -206,33 +237,40 @@ private fun TempoAdjustment(
                 }
                 is PressInteraction.Release -> if (press == event.press) {
                     press = null
-                    repeating = false
+                    endAdjustment()
                 }
                 is PressInteraction.Cancel -> if (press == event.press) {
                     press = null
-                    repeating = false
+                    endAdjustment()
                 }
             }
         }
     }
 
-    LaunchedEffect(repeating, canAdjust) {
-        if (!canAdjust || !repeating) return@LaunchedEffect
-        // The long-press action handles the first step, including TalkBack's long-click action.
-        while (repeating && press != null && window.isWindowFocused) {
-            delay(100)
-            if (repeating && press != null && window.isWindowFocused) currentAdjust()
+    val activeAdjustment = adjustment
+    LaunchedEffect(activeAdjustment, canAdjust) {
+        if (activeAdjustment == null || !canAdjust) return@LaunchedEffect
+        try {
+            while (true) {
+                delay(100)
+                if (adjustment !== activeAdjustment || press == null || !window.isWindowFocused) break
+                if (!controls.repeatAdjustment(direction, activeAdjustment)) break
+            }
+        } finally {
+            activeAdjustment.close()
+            if (adjustment === activeAdjustment) adjustment = null
         }
     }
 
-    val shape = MaterialTheme.shapes.small
+    val colors = MaterialTheme.colorScheme
     Surface(
-        shape = shape,
-        color = if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        shape = MaterialTheme.shapes.small,
+        color = if (enabled) colors.secondaryContainer else colors.onSurface.copy(alpha = 0.12f),
+        contentColor = if (enabled) colors.onSecondaryContainer else colors.onSurface.copy(alpha = 0.38f),
     ) {
         Box(
             modifier = Modifier.sizeIn(minWidth = 56.dp, minHeight = 48.dp)
-                .onFocusChanged { if (!it.hasFocus) repeating = false }
+                .onFocusChanged { if (!it.hasFocus) endAdjustment() }
                 .pointerInput(Unit) {
                     // Observe held gestures without taking clicks or scrolls from combinedClickable.
                     awaitEachGesture {
@@ -241,7 +279,8 @@ private fun TempoAdjustment(
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val held = event.changes.firstOrNull { it.id == down.id }
                             if (held == null || !held.pressed || held.isOutOfBounds(size, extendedTouchPadding)) {
-                                repeating = false
+                                press = null
+                                endAdjustment()
                                 break
                             }
                         }
@@ -252,12 +291,18 @@ private fun TempoAdjustment(
                     role = Role.Button,
                     interactionSource = interactions,
                     indication = LocalIndication.current,
-                    onClick = { if (window.isWindowFocused) currentAdjust() },
+                    onClick = { if (window.isWindowFocused) controls.adjustTempo(direction) },
                     onLongClickLabel = label,
                     onLongClick = {
                         if (window.isWindowFocused) {
-                            currentAdjust()
-                            repeating = press != null
+                            if (press == null) {
+                                // Accessibility can invoke the long-click action without a held pointer.
+                                controls.adjustTempo(direction)
+                            } else {
+                                val session = beginAdjustment()
+                                adjustment = session
+                                if (!controls.repeatAdjustment(direction, session)) endAdjustment()
+                            }
                         }
                     },
                 )

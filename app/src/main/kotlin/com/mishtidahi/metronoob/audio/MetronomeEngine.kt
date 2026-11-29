@@ -10,6 +10,11 @@ internal interface AudioOutput : Closeable {
     fun pauseAndFlush()
 }
 
+/** A temporary owner of reduced click gain. Closing an older session cannot affect a newer one. */
+internal interface ContinuousTempoAdjustment : AutoCloseable {
+    fun setTempo(bpm: Int): Boolean
+}
+
 internal enum class Playback { Stopped, Starting, Playing, Stopping, Error }
 
 internal data class EngineState(
@@ -27,6 +32,7 @@ internal class MetronomeEngine(
     private var output: AudioOutput? = null
     private var generation = 0L
     private var wanted = false
+    private var continuousAdjustment: ContinuousTempoAdjustment? = null
 
     @Volatile
     var state = EngineState()
@@ -40,12 +46,38 @@ internal class MetronomeEngine(
 
     fun setTempo(bpm: Int): Boolean = synchronized(lock) {
         if (bpm !in tempoRange) return false
-        if (state.bpm != bpm) publish(state.copy(bpm = bpm))
+        continuousAdjustment = null
+        updateTempo(bpm)
         true
+    }
+
+    fun beginContinuousAdjustment(): ContinuousTempoAdjustment = synchronized(lock) {
+        object : ContinuousTempoAdjustment {
+            override fun setTempo(bpm: Int): Boolean = synchronized(lock) {
+                if (continuousAdjustment !== this || bpm !in tempoRange) return false
+                updateTempo(bpm)
+                true
+            }
+
+            override fun close() {
+                synchronized(lock) {
+                    if (continuousAdjustment === this) continuousAdjustment = null
+                }
+            }
+        }.also { continuousAdjustment = it }
+    }
+
+    fun cancelContinuousAdjustment() {
+        synchronized(lock) { continuousAdjustment = null }
+    }
+
+    private fun updateTempo(bpm: Int) {
+        if (state.bpm != bpm) publish(state.copy(bpm = bpm))
     }
 
     fun start(): Unit = synchronized(lock) {
         if (wanted) return
+        continuousAdjustment = null
         wanted = true
         generation++
         publish(state.copy(playback = Playback.Starting, error = null))
@@ -55,6 +87,7 @@ internal class MetronomeEngine(
     }
 
     fun stop(): Unit = synchronized(lock) {
+        continuousAdjustment = null
         if (!wanted) return
         wanted = false
         publish(state.copy(playback = Playback.Stopping))
@@ -66,6 +99,7 @@ internal class MetronomeEngine(
     }
 
     private fun reportError(failure: Exception) {
+        continuousAdjustment = null
         wanted = false
         publish(state.copy(playback = Playback.Error, error = failure.message ?: failure.javaClass.simpleName))
     }
@@ -101,11 +135,11 @@ internal class MetronomeEngine(
         }
         try {
             while (true) {
-                val tempo = synchronized(lock) {
+                synchronized(lock) {
                     if (!wanted || generation != session) return
-                    state.bpm
+                    renderer.setTempo(state.bpm)
+                    renderer.reduceNewClicks = continuousAdjustment != null
                 }
-                renderer.setTempo(tempo)
                 val count = renderer.render(buffer)
                 val written = stream.write(buffer, count)
                 check(written in 1..count) { "Audio write returned $written for $count frames" }

@@ -67,4 +67,23 @@ class PcmRendererTest {
         val expected = PcmRenderer(48000, 300).samples(11000, 97)
         assertArrayEquals(expected.copyOfRange(850, 11000), renderer.samples(10150, 240))
     }
+    @Test fun gainOnlyChangesSampleAmplitudeAtFractionalTempo() {
+        val normal = PcmRenderer(48000, 137).samples(65000, 239)
+        val renderer = PcmRenderer(48000, 137).apply { reduceNewClicks = true }
+        val reduced = renderer.samples(normal.size, 71)
+        assertTrue(normal.any { it != 0.toShort() })
+        assertArrayEquals(ShortArray(normal.size) { (normal[it] / 3).toShort() }, reduced)
+    }
+
+    @Test fun restoringGainPreservesThePartialClickAndRestoresTheNextBeat() {
+        val renderer = PcmRenderer(48000, 300).apply { reduceNewClicks = true }
+        val normal = PcmRenderer(48000, 300).samples(10320, 240)
+        val head = renderer.samples(119, 60)
+        renderer.reduceNewClicks = false
+        val tail = renderer.samples(normal.size - head.size, 107)
+        val expected = normal.copyOf()
+        for (index in 0 until 720) expected[index] = (expected[index] / 3).toShort()
+        assertArrayEquals(expected, head + tail)
+    }
+
 }

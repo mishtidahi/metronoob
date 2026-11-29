@@ -1,5 +1,6 @@
 package com.mishtidahi.metronoob
 
+import com.mishtidahi.metronoob.audio.ContinuousTempoAdjustment
 import com.mishtidahi.metronoob.audio.EngineState
 import com.mishtidahi.metronoob.audio.Playback
 import org.junit.Assert.assertEquals
@@ -171,4 +172,66 @@ class MetronomeControlsTest {
         assertEquals(listOf("start"), f.playbackCommands)
         assertEquals(EngineState(playback = Playback.Starting), f.state)
     }
+    @Test fun imeDismissalCancelsDraftAndRejectsLateDoneDuringPlayback() {
+        val f = Fixture()
+        f.state = f.state.copy(playback = Playback.Playing)
+        val edit = f.controls.editTempo()
+        assertFalse(edit.updateImeVisibility(false))
+        assertFalse(edit.updateImeVisibility(true))
+        assertTrue(edit.updateImeVisibility(false))
+        assertFalse(edit.updateImeVisibility(false))
+        assertFalse(edit.confirm("123"))
+        assertEquals(EngineState(playback = Playback.Playing), f.state)
+        assertTrue(f.saved.isEmpty())
+        assertTrue(f.playbackCommands.isEmpty())
+    }
+
+    @Test fun initiallyHiddenImeAllowsLateOpeningAndHardwareKeyboardConfirmation() {
+        val f = Fixture()
+        val edit = f.controls.editTempo()
+        repeat(3) { assertFalse(edit.updateImeVisibility(false)) }
+        assertTrue(edit.confirm("61"))
+
+        val withIme = f.controls.editTempo()
+        assertFalse(withIme.updateImeVisibility(false))
+        assertFalse(withIme.updateImeVisibility(true))
+        assertTrue(withIme.confirm("62"))
+        assertFalse(withIme.updateImeVisibility(false))
+        assertEquals(listOf(61, 62), f.saved)
+    }
+
+    @Test fun adjustmentAvailabilitySwapsAtBoundaries() {
+        assertFalse(TempoDirection.Down.canAdjust(1))
+        assertTrue(TempoDirection.Up.canAdjust(1))
+        assertTrue(TempoDirection.Down.canAdjust(300))
+        assertFalse(TempoDirection.Up.canAdjust(300))
+        for (direction in TempoDirection.entries) {
+            assertTrue(direction.canAdjust(2))
+            assertTrue(direction.canAdjust(299))
+        }
+    }
+
+    @Test fun holdClosesImmediatelyAtBoundaryAndDoesNotPersistFurtherSteps() {
+        val f = Fixture()
+        f.controls.restoreTempo(298)
+        var closed = false
+        val adjustment = object : ContinuousTempoAdjustment {
+            override fun setTempo(bpm: Int): Boolean {
+                if (closed) return false
+                f.state = f.state.copy(bpm = bpm)
+                return true
+            }
+
+            override fun close() {
+                closed = true
+            }
+        }
+        assertTrue(f.controls.repeatAdjustment(TempoDirection.Up, adjustment))
+        assertFalse(closed)
+        assertFalse(f.controls.repeatAdjustment(TempoDirection.Up, adjustment))
+        assertTrue(closed)
+        assertFalse(f.controls.repeatAdjustment(TempoDirection.Up, adjustment))
+        assertEquals(listOf(299, 300), f.saved)
+    }
+
 }

@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = colors) {
-                MetronomeScreen(playback, screenVisible, controls)
+                MetronomeScreen(playback, screenVisible, controls, engine::beginContinuousAdjustment)
             }
         }
     }
@@ -53,6 +53,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         screenVisible = true
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) engine.cancelContinuousAdjustment()
     }
 
     override fun onStop() {
