@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Metronoob</string>
-    <string name="audio_harness">Audio engine test</string>
-    <string name="tempo_label">Tempo (BPM)</string>
+    <string name="tempo_label">Tempo in BPM</string>
     <string name="invalid_tempo">Enter a whole number from 1 to 300.</string>
     <string name="apply_tempo">Apply BPM</string>
-    <string name="applied_tempo">Applied tempo: %1$d BPM</string>
-    <string name="playback_status">Playback: %1$s</string>
+    <string name="cancel_edit">Cancel</string>
+    <string name="applied_tempo">%1$d BPM</string>
+    <string name="tap_to_edit">Tap the tempo to edit</string>
+    <string name="edit_tempo">Edit tempo, currently %1$d BPM</string>
+    <string name="decrease_tempo">Decrease tempo by one BPM</string>
+    <string name="increase_tempo">Increase tempo by one BPM</string>
+    <string name="presets">Tempo presets</string>
+    <string name="preset_tempo">%1$d BPM</string>
     <string name="start">Start</string>
     <string name="stop">Stop</string>
+    <string name="starting">Starting…</string>
+    <string name="stopping">Stopping…</string>
+    <string name="retry_playback">Retry playback</string>
+    <string name="playback_error">Playback error: %1$s</string>
 </resources>

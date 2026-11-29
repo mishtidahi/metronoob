@@ -10,11 +10,13 @@ Build an `AudioTrack` engine independent of Compose. Schedule click onsets by au
 
 ## 3. Controls
 
-Add manual integer BPM entry, validation for 1–300 BPM, and start and stop controls. Test supported boundaries, invalid input, and playback state changes. Define tempo change behavior in the phase specification.
+Add direct integer BPM entry for 1–300 BPM, press-and-hold adjustment, fixed presets, a playback toggle, and local tempo persistence.
 
 ## 4. Visual design
 
 Refine the practice screen with accessible typography, contrast, touch targets, and TalkBack labels. Derive any visual beat indication from engine state.
+
+Low-priority enhancement: add a horizontally draggable tempo wheel resembling a graduated ruler with a fixed centre indicator. It should move in one-BPM increments, clamp at 1 and 300 BPM, and may provide subtle haptic feedback. Direct numeric entry remains the primary tempo adjustment mechanism.
 
 ## 5. Background playback
 

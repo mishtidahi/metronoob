@@ -2,7 +2,7 @@
 
 Metronoob is a native Android metronome project for offline guitar practice. The app is designed for manually entered integer tempos from 1 to 300 BPM, including very slow practice below 30 BPM.
 
-Phase 2 provides a foreground audio engine and a temporary Compose screen for device testing. Enter a whole-number tempo and tap **Apply BPM** or keyboard **Done**, then tap **Start**. The initial tempo is 60 BPM.
+Tap the displayed BPM to select and replace its value. Apply with keyboard **Done** or **Apply BPM**. Use **Cancel** to discard the draft. The **+** and **−** buttons adjust one BPM per tap and repeat while held. Presets apply 10, 20, 30, 40, 60, or 120 BPM immediately. Use the playback button to start, stop, or retry after an output error.
 
 ## Build
 
@@ -30,7 +30,7 @@ To use a CI build, open a successful [Android build workflow run](https://github
 
 ## Development
 
-The single `app` module contains the Android output adapter, the playback controller, and the temporary Compose harness. JVM tests under `app/src/test` exercise the frame scheduler, PCM renderer, and controller with a fake output. CI uploads the JUnit XML and HTML reports as `metronoob-unit-tests`.
+The single `app` module contains the Android output adapter, the playback controller, and the Compose controls. The engine owns the applied tempo and playback state. A main-thread controller validates and routes edits to the engine, then saves successful BPM changes with asynchronous SharedPreferences writes. The editor keeps draft text separately. On launch, the controller restores the saved BPM or defaults to 60 if the preference is missing or invalid. Playback starts stopped. JVM tests under `app/src/test` exercise the scheduler, PCM renderer, playback controller, and tempo controls. CI uploads the JUnit XML and HTML reports as `metronoob-unit-tests`.
 
 ```sh
 ./gradlew testDebugUnitTest
@@ -56,9 +56,10 @@ Stop pauses and flushes the track to interrupt writes. The worker releases the t
 
 ## Manual device checks
 
-1. Install the debug APK, enable airplane mode, and start at the default 60 BPM. Listen for the first click as soon as output starts.
-2. Apply 1 BPM. Listen for at least two clicks, then stop midway through the minute of silence. Restart and check that the first click arrives promptly.
-3. While playing at 1 BPM, apply 300 BPM using keyboard Done. Try 73 and 137 BPM and rapid edits. Check the applied value, status, and audible transition. Listen for doubled attacks or clicks continuing after Stop.
-4. Try an empty field, 0, 301, and an oversized number. The field should show an error on submission and playback should continue at the applied tempo.
-5. Press Home, lock the screen, or rotate the device during playback. Confirm the audio stops and that returning to the screen permits a clean restart.
-6. For timing measurements, record the output with a reference clock. Record the device, route, BPM, and duration. Measure onset intervals and long-run drift separately from input-to-sound latency. Repeat under load and on an API 26 device as well as a recent Android device.
+1. Install the debug APK and launch it in airplane mode. On a fresh install, confirm 60 BPM and tap **Start**, then **Stop**. Check that the button reflects actual playback and presents **Retry playback** if the engine reports an error.
+2. Tap the BPM and check that the numeric keyboard opens with the existing value selected. Type a different BPM and check that the applied value and preset highlight stay in place until **Done** or **Apply BPM**. Try **Cancel** and dismiss the keyboard without confirming. Confirm both preserve the applied value.
+3. Try 1 and 300, then try an empty field, 0, 301, and an oversized number. Valid values should apply, and invalid entries should show feedback while leaving the applied tempo intact.
+4. Tap **+** and **−** and check each changes tempo by one. Hold each through the system long-press delay and check it repeats about every 100 ms. Release, drag away, and leave the app during a hold to check adjustment stops. Check that the respective control disables at 1 and 300 BPM.
+5. While playing, change between 1 and 300 BPM using the editor and select each preset. Check that playback continues and the matching preset is highlighted. At 1 BPM, confirm the second click is about a minute later, and stop playback during a silent interval.
+6. Set a non-default BPM, rotate, then close and relaunch the app. Check that the tempo is restored and that playback requires **Start**. Repeat after pressing Home or locking the screen during playback.
+7. With TalkBack, exercise tempo entry, adjustment, presets, and playback. Check the screen with large fonts, system light and dark themes, and the keyboard showing on a small display. Scroll to reach each control.
